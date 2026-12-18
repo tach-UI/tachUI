@@ -31,6 +31,7 @@ export default defineConfig({
       '.claude/**',
       '.worktrees/**',
       '.review-artifacts/**',
+      '.vk/**',
       'node_modules/**',
       '**/node_modules/**',
       '**/packages/**/node_modules/**',
