@@ -91,3 +91,4 @@ CLAUDE.md
 # type surface by hand; promote anything worth keeping to a *.test-d.ts.
 .probe/
 .review-artifacts/
+.vk/
