@@ -131,4 +131,23 @@ describe('navigation environment frame ownership', () => {
     unmount(wrapped)
     expect(getNavigationEnvironment()).toBeNull()
   })
+
+  it('does not create a global environment mirror', () => {
+    const provider = createProvider(
+      createContext('provider'),
+      createRouter(),
+      vi.fn()
+    )
+    const component = HTML.div({ children: 'content' }).build()
+    const wrapped = withNavigationEnvironment(component, {
+      context: createContext('component'),
+      router: createRouter(),
+    })
+
+    expect(Reflect.get(globalThis, '__navigationEnvironment')).toBeUndefined()
+
+    unmount(wrapped)
+    unmount(provider)
+    expect(Reflect.get(globalThis, '__navigationEnvironment')).toBeUndefined()
+  })
 })
