@@ -14,6 +14,27 @@ import type {
 } from '@tachui/types/modifiers'
 import { isComputed, isSignal } from '@tachui/core/reactive'
 
+function isDevelopment(): boolean {
+  try {
+    if (typeof process === 'undefined') return false
+    const env = process.env
+    return env !== undefined && env.NODE_ENV === 'development'
+  } catch {
+    return false
+  }
+}
+
+// A number is pixels, but a string is CSS as written, so `'16'` has no unit
+// and the browser ignores it. Warn while developing instead of guessing a unit.
+function warnIfUnitless(value: unknown): void {
+  if (typeof value !== 'string' || !/^-?\d*\.?\d+$/.test(value.trim())) return
+  if (Number(value) === 0) return
+  console.warn(
+    `flexbox: '${value}' has no unit, so the browser ignores it. Pass the ` +
+      `number ${Number(value)} for pixels, or a string with its unit.`
+  )
+}
+
 // Modern CSS-compatible flex values with comprehensive unit support
 export type FlexValue =
   | number
@@ -125,33 +146,13 @@ export class FlexboxModifier extends BaseModifier<FlexboxOptions> {
     const styles: Record<string, string> = {}
     const isReactive = (value: unknown) => isSignal(value) || isComputed(value)
 
-    // Enhanced value formatter with comprehensive CSS unit support
+    // A number is pixels. A string is CSS as written, including values whose
+    // units are not in a hard-coded list and values without a unit.
     const formatValue = (value: FlexValue | string | number): string => {
       if (typeof value === 'number') {
         return `${value}px`
       }
-      if (typeof value === 'string') {
-        // Validate and normalize CSS values
-        const cssValueRegex = /^-?\d*\.?\d+(px|rem|em|%|fr|vw|vh|vmin|vmax)$/
-        if (cssValueRegex.test(value)) return value
-        if (
-          [
-            'auto',
-            'content',
-            'max-content',
-            'min-content',
-            'fit-content',
-            'initial',
-            'inherit',
-            'unset',
-            'none',
-          ].includes(value)
-        ) {
-          return value
-        }
-        // Fallback for invalid strings
-        return `${value}px`
-      }
+      if (isDevelopment()) warnIfUnitless(value)
       return String(value)
     }
 
