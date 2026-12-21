@@ -196,6 +196,7 @@ describe('Enhanced Flexbox Modifier System', () => {
         { value: '50%', expected: '50%' },
         { value: 'content', expected: 'content' },
         { value: 'max-content', expected: 'max-content' },
+        { value: 'min-content', expected: 'min-content' },
         { value: 'fit-content', expected: 'fit-content' },
       ]
 
@@ -255,6 +256,12 @@ describe('Enhanced Flexbox Modifier System', () => {
       expect(mockElement.style.flexBasis).toBe('50%')
     })
 
+    it('should keep flex-basis numbers in pixels', () => {
+      flexBasis(200).apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe('200px')
+    })
+
     it('should create justify-content modifier', () => {
       const modifier = justifyContent('space-evenly')
       modifier.apply({} as DOMNode, mockContext)
@@ -288,6 +295,16 @@ describe('Enhanced Flexbox Modifier System', () => {
       modifier.apply({} as DOMNode, mockContext)
 
       expect(mockElement.style.gap).toBe('2rem')
+    })
+
+    it('should pass gap strings through unchanged', () => {
+      gap('34ch').apply({} as DOMNode, mockContext)
+      rowGap('2ex').apply({} as DOMNode, mockContext)
+      columnGap('1cqw').apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.gap).toBe('34ch')
+      expect(mockElement.style.rowGap).toBe('2ex')
+      expect(mockElement.style.columnGap).toBe('1cqw')
     })
 
     it('should create flex-direction modifier', () => {
@@ -465,6 +482,30 @@ describe('Enhanced Flexbox Modifier System', () => {
       expect(mockElement.style.flexBasis).toBe('2em')
     })
 
+    it.each([
+      '1ex',
+      '34ch',
+      '1cm',
+      '1mm',
+      '1Q',
+      '1in',
+      '1pc',
+      '1pt',
+      '1cqw',
+      '1svh',
+      'calc(100% - 2rem)',
+    ])('should pass %s through unchanged', (value) => {
+      flexBasis(value).apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe(value)
+    })
+
+    it('should pass unitless numeric strings through unchanged', () => {
+      flexBasis('16').apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe('16')
+    })
+
     it('should support fr units (CSS Grid)', () => {
       const modifier = flexbox({ gap: '1fr' })
       modifier.apply({} as DOMNode, mockContext)
@@ -472,16 +513,16 @@ describe('Enhanced Flexbox Modifier System', () => {
       expect(mockElement.style.gap).toBe('1fr')
     })
 
-    it('should handle invalid CSS values gracefully', () => {
+    it('should pass CSS values through without guessing units', () => {
       const modifier = flexbox({
         gap: 'invalid-unit',
         flexBasis: 'another-invalid',
       })
       modifier.apply({} as DOMNode, mockContext)
 
-      // Should fall back to px for invalid values
-      expect(mockElement.style.gap).toBe('invalid-unitpx')
-      expect(mockElement.style.flexBasis).toBe('another-invalidpx')
+      // Strings are CSS as written; only numbers gain px.
+      expect(mockElement.style.gap).toBe('invalid-unit')
+      expect(mockElement.style.flexBasis).toBe('another-invalid')
     })
   })
 
