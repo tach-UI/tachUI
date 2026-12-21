@@ -48,8 +48,10 @@ class NavigationEnvironmentStore {
     NavigationEnvironmentFrame,
     NavigationEnvironmentFrameKind
   >()
-  private _routerContextRef: NavigationContext | null = null
-  private _routerRef: NavigationRouter | null = null
+  private _derivedRouters = new WeakMap<
+    NavigationContext,
+    NavigationRouter
+  >()
 
   /**
    * Get the current navigation state
@@ -63,11 +65,12 @@ class NavigationEnvironmentStore {
   }
 
   private _getRouter(context: NavigationContext): NavigationRouter {
-    if (this._routerContextRef !== context || !this._routerRef) {
-      this._routerContextRef = context
-      this._routerRef = createNavigationRouter(context)
+    let router = this._derivedRouters.get(context)
+    if (!router) {
+      router = createNavigationRouter(context)
+      this._derivedRouters.set(context, router)
     }
-    return this._routerRef
+    return router
   }
 
   private _resolveContext(): NavigationContext | null {
@@ -87,8 +90,7 @@ class NavigationEnvironmentStore {
         return router
       }
     }
-    const context = this._resolveContext()
-    return context ? this._getRouter(context) : null
+    return null
   }
 
   private _resolveDismiss(): () => void {
@@ -110,8 +112,6 @@ class NavigationEnvironmentStore {
       stackId: context?.navigationId || null,
       dismiss: this._resolveDismiss(),
     }
-    this._routerContextRef = context
-    this._routerRef = router
   }
 
   private _removeFrame(frame: NavigationEnvironmentFrame): void {
@@ -130,10 +130,6 @@ class NavigationEnvironmentStore {
   ): () => void {
     this._frameKinds.set(frame, kind)
     this._frameStack.push(frame)
-    if (frame.context && frame.router) {
-      this._routerContextRef = frame.context
-      this._routerRef = frame.router
-    }
     this._syncState()
     this._notifyListeners()
 
@@ -216,8 +212,7 @@ class NavigationEnvironmentStore {
   clear(): void {
     this._frameStack = []
     this._frameKinds = new WeakMap()
-    this._routerContextRef = null
-    this._routerRef = null
+    this._derivedRouters = new WeakMap()
     this._syncState()
     this._notifyListeners()
   }
@@ -405,13 +400,16 @@ export function withNavigationEnvironment(
     dismiss: environment.dismiss,
   })
   component.cleanup = component.cleanup || []
-  component.cleanup.push(removeFrame)
+  component.cleanup.unshift(removeFrame)
 
   // Support both the standard lifecycle and the legacy provider cleanup hook.
   const existingCleanup = (component as any)._cleanup
   ;(component as any)._cleanup = () => {
-    existingCleanup?.()
-    removeFrame()
+    try {
+      existingCleanup?.()
+    } finally {
+      removeFrame()
+    }
   }
 
   return component
@@ -465,17 +463,7 @@ export const NavigationEnvironmentUtils = {
   /**
    * Find the nearest navigation environment in component tree
    */
-  findNearestEnvironment(component: any): NavigationContext | null {
-    // Walk up the component tree looking for navigation environment
-    let current = component
-    while (current) {
-      if (current && current._navigationEnvironment) {
-        return current._navigationEnvironment.context || null
-      }
-      current = current.parent || current._parent
-    }
-
-    // Fall back to global environment
+  findNearestEnvironment(_component: any): NavigationContext | null {
     return useNavigationEnvironmentContext()
   },
 

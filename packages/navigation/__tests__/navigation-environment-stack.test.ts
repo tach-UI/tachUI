@@ -4,6 +4,7 @@ import {
   _pushNavigationEnvironmentDismiss,
   _setNavigationEnvironmentContext,
   NavigationEnvironmentProvider,
+  NavigationEnvironmentUtils,
   clearNavigationEnvironment,
   getNavigationEnvironment,
   useNavigationEnvironmentContext,
@@ -346,5 +347,153 @@ describe('navigation environment frame ownership', () => {
     expect(useNavigationEnvironmentState()?.currentPath).toBe('/outer-context')
 
     _setNavigationEnvironmentContext(null)
+  })
+
+  it('keeps the context derived router after an explicit router frame is removed', () => {
+    const context = createContext('derived-router')
+    _setNavigationEnvironmentContext(context)
+    const derivedRouter = useNavigationEnvironmentRouter()
+    const provider = NavigationEnvironmentProvider({
+      router: createRouter(),
+    })
+
+    _setNavigationEnvironmentContext(context)
+
+    expect(useNavigationEnvironmentRouter()).toBe(derivedRouter)
+
+    unmount(provider)
+
+    expect(useNavigationEnvironmentContext()).toBe(context)
+    expect(useNavigationEnvironmentRouter()).toBe(derivedRouter)
+  })
+
+  it('keeps explicit router ownership separate from context-only frames', () => {
+    const context = createContext('nested-derived-router')
+    _setNavigationEnvironmentContext(context)
+    const derivedRouter = useNavigationEnvironmentRouter()
+    const explicitRouter = createRouter()
+    const explicitProvider = NavigationEnvironmentProvider({
+      context,
+      router: explicitRouter,
+    })
+    const contextProvider = NavigationEnvironmentProvider({ context })
+
+    expect(useNavigationEnvironmentRouter()).toBe(derivedRouter)
+
+    unmount(contextProvider)
+    expect(useNavigationEnvironmentRouter()).toBe(explicitRouter)
+
+    unmount(explicitProvider)
+    expect(useNavigationEnvironmentRouter()).toBe(derivedRouter)
+  })
+
+  it('uses cleared store state for nearest environment lookup', () => {
+    const context = createContext('nearest-context')
+    const component = HTML.div({ children: 'content' }).build()
+    const wrapped = withNavigationEnvironment(component, { context })
+
+    expect(NavigationEnvironmentUtils.findNearestEnvironment(wrapped)).toBe(
+      context
+    )
+
+    clearNavigationEnvironment()
+
+    expect(
+      NavigationEnvironmentUtils.findNearestEnvironment(wrapped)
+    ).toBeNull()
+  })
+
+  it('resolves nearest context from outer and explicit HOC frames', () => {
+    const outerContext = createContext('outer-nearest')
+    const innerContext = createContext('inner-nearest')
+    const outer = NavigationEnvironmentProvider({ context: outerContext })
+    const routerOnly = withNavigationEnvironment(
+      HTML.div({ children: 'router-only' }).build(),
+      { router: createRouter() }
+    )
+
+    expect(NavigationEnvironmentUtils.findNearestEnvironment(routerOnly)).toBe(
+      outerContext
+    )
+    expect(useNavigationEnvironmentContext()).toBe(outerContext)
+
+    unmount(routerOnly)
+
+    const explicit = withNavigationEnvironment(
+      HTML.div({ children: 'explicit' }).build(),
+      { context: innerContext }
+    )
+    expect(NavigationEnvironmentUtils.findNearestEnvironment(explicit)).toBe(
+      innerContext
+    )
+    expect(useNavigationEnvironmentContext()).toBe(innerContext)
+
+    unmount(explicit)
+
+    expect(NavigationEnvironmentUtils.findNearestEnvironment(explicit)).toBe(
+      outerContext
+    )
+    expect(useNavigationEnvironmentContext()).toBe(outerContext)
+
+    unmount(outer)
+    expect(
+      NavigationEnvironmentUtils.findNearestEnvironment(explicit)
+    ).toBeNull()
+  })
+
+  it('removes a HOC frame before a throwing component cleanup', () => {
+    const component = HTML.div({ children: 'content' }).build()
+    const existingCleanup = vi.fn(() => {
+      throw new Error('plain cleanup failed')
+    })
+    component.cleanup = [existingCleanup]
+    const wrapped = withNavigationEnvironment(component, {
+      context: createContext('plain-cleanup'),
+    })
+
+    expect(() => wrapped.cleanup?.forEach(cleanup => cleanup())).toThrow(
+      'plain cleanup failed'
+    )
+
+    expect(existingCleanup).toHaveBeenCalledTimes(1)
+    expect(getNavigationEnvironment()).toBeNull()
+  })
+
+  it('removes a HOC frame when legacy cleanup throws', () => {
+    const existingCleanup = vi.fn(() => {
+      throw new Error('legacy cleanup failed')
+    })
+    const component = { _cleanup: existingCleanup } as any
+    const wrapped = withNavigationEnvironment(component, {
+      context: createContext('legacy-cleanup'),
+    })
+
+    expect(() => (wrapped as any)._cleanup()).toThrow('legacy cleanup failed')
+
+    expect(existingCleanup).toHaveBeenCalledTimes(1)
+    expect(getNavigationEnvironment()).toBeNull()
+  })
+
+  it('preserves normal cleanup behavior for plain and legacy lifecycles', () => {
+    const existingCleanup = vi.fn()
+    const legacyCleanup = vi.fn()
+    const component = {
+      cleanup: [existingCleanup],
+      _cleanup: legacyCleanup,
+    } as any
+    const wrapped = withNavigationEnvironment(component, {
+      context: createContext('normal-cleanup'),
+    })
+
+    wrapped.cleanup?.forEach(cleanup => cleanup())
+
+    expect(existingCleanup).toHaveBeenCalledTimes(1)
+    expect(legacyCleanup).not.toHaveBeenCalled()
+    expect(getNavigationEnvironment()).toBeNull()
+
+    ;(wrapped as any)._cleanup()
+
+    expect(legacyCleanup).toHaveBeenCalledTimes(1)
+    expect(getNavigationEnvironment()).toBeNull()
   })
 })
