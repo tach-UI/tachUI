@@ -113,6 +113,18 @@ class MockNavigationRouter implements NavigationRouter {
   }
 }
 
+function provideEnvironment(
+  context: NavigationContext | null,
+  router: NavigationRouter | null,
+  dismiss?: () => void
+) {
+  return NavigationEnvironmentProvider({
+    context: context || undefined,
+    router: router || undefined,
+    dismiss,
+  })
+}
+
 describe('Navigation Environment - SwiftUI Compatible Environment System', () => {
   let mockContext: MockNavigationContext
   let mockRouter: MockNavigationRouter
@@ -171,15 +183,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
   describe('Navigation Environment Hooks', () => {
     beforeEach(() => {
       // Set up environment for testing
-      const provider = NavigationEnvironmentProvider({
-        context: mockContext,
-        router: mockRouter,
-      })
-      // Simulate environment setup
-      ;(globalThis as any).__navigationEnvironment = {
-        context: mockContext,
-        router: mockRouter,
-      }
+      provideEnvironment(mockContext, mockRouter)
     })
 
     it('provides navigation context hook', () => {
@@ -208,7 +212,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
 
     it('handles missing environment gracefully', () => {
       // Clear environment
-      delete (globalThis as any).__navigationEnvironment
+      clearNavigationEnvironment()
 
       expect(() => useNavigationEnvironmentContext()).not.toThrow()
       expect(() => useNavigationEnvironmentRouter()).not.toThrow()
@@ -220,10 +224,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
   describe('Navigation Environment Utilities', () => {
     it('clears navigation environment', () => {
       // Set up environment
-      ;(globalThis as any).__navigationEnvironment = {
-        context: mockContext,
-        router: mockRouter,
-      }
+      provideEnvironment(mockContext, mockRouter)
 
       expect(hasNavigationEnvironment()).toBe(true)
 
@@ -238,7 +239,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
         context: mockContext,
         router: mockRouter,
       }
-      ;(globalThis as any).__navigationEnvironment = env
+      provideEnvironment(env.context, env.router)
 
       const retrieved = getNavigationEnvironment()
 
@@ -253,10 +254,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
 
     it('checks if navigation environment exists', () => {
       expect(hasNavigationEnvironment()).toBe(false)
-      ;(globalThis as any).__navigationEnvironment = {
-        context: mockContext,
-        router: mockRouter,
-      }
+      provideEnvironment(mockContext, mockRouter)
 
       expect(hasNavigationEnvironment()).toBe(true)
     })
@@ -314,7 +312,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
         context: mockContext,
         router: mockRouter,
       }
-      ;(globalThis as any).__navigationEnvironment = env
+      provideEnvironment(env.context, env.router)
 
       // Multiple calls should return the same environment
       const env1 = getNavigationEnvironment()
@@ -328,10 +326,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
       expect(hasNavigationEnvironment()).toBe(false)
 
       // Set up environment
-      ;(globalThis as any).__navigationEnvironment = {
-        context: mockContext,
-        router: mockRouter,
-      }
+      provideEnvironment(mockContext, mockRouter)
 
       expect(hasNavigationEnvironment()).toBe(true)
     })
@@ -342,7 +337,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
         context: mockContext,
         router: mockRouter,
       }
-      ;(globalThis as any).__navigationEnvironment = env
+      provideEnvironment(env.context, env.router)
 
       // Simulate concurrent access
       const results = [
@@ -397,7 +392,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
         context: mockContext,
         router: mockRouter,
       }
-      ;(globalThis as any).__navigationEnvironment = initialEnv
+      provideEnvironment(initialEnv.context, initialEnv.router)
 
       // Update environment
       const newContext = new MockNavigationContext()
@@ -405,7 +400,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
         context: newContext,
         router: mockRouter,
       }
-      ;(globalThis as any).__navigationEnvironment = newEnv
+      provideEnvironment(newEnv.context, newEnv.router)
 
       const retrieved = getNavigationEnvironment()
 
@@ -422,9 +417,8 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
 
   describe('Error Handling and Edge Cases', () => {
     it('handles undefined globalThis gracefully', () => {
-      const originalGlobalThis = globalThis
-      // Simulate environment without globalThis
-      ;(globalThis as any).__navigationEnvironment = undefined
+      // Simulate an empty store environment
+      clearNavigationEnvironment()
 
       expect(() => getNavigationEnvironment()).not.toThrow()
       expect(() => hasNavigationEnvironment()).not.toThrow()
@@ -432,11 +426,8 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
     })
 
     it('handles malformed environment data', () => {
-      // Set up malformed environment
-      ;(globalThis as any).__navigationEnvironment = {
-        context: null,
-        router: undefined,
-      }
+      // Set up an empty environment through the store API
+      provideEnvironment(null, null)
 
       expect(() => getNavigationEnvironment()).not.toThrow()
       expect(() => useNavigationEnvironmentContext()).not.toThrow()
@@ -444,10 +435,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
 
     it('handles environment cleanup during component lifecycle', () => {
       // Set up environment
-      ;(globalThis as any).__navigationEnvironment = {
-        context: mockContext,
-        router: mockRouter,
-      }
+      provideEnvironment(mockContext, mockRouter)
 
       // Simulate component cleanup
       clearNavigationEnvironment()
@@ -459,10 +447,10 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
     it('handles rapid environment changes', () => {
       // Rapidly change environment
       for (let i = 0; i < 10; i++) {
-        ;(globalThis as any).__navigationEnvironment = {
-          context: new MockNavigationContext(),
-          router: new MockNavigationRouter(),
-        }
+        provideEnvironment(
+          new MockNavigationContext(),
+          new MockNavigationRouter()
+        )
       }
 
       expect(() => getNavigationEnvironment()).not.toThrow()
@@ -477,7 +465,7 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
         context: mockContext,
         router: mockRouter,
       }
-      ;(globalThis as any).__navigationEnvironment = env
+      provideEnvironment(env.context, env.router)
 
       // Multiple retrievals should be fast
       const start = performance.now()
@@ -499,41 +487,38 @@ describe('Navigation Environment - SwiftUI Compatible Environment System', () =>
       const complexContext = new MockNavigationContext()
       const complexRouter = new MockNavigationRouter()
 
-      ;(globalThis as any).__navigationEnvironment = {
-        context: complexContext,
-        router: complexRouter,
-      }
+      provideEnvironment(complexContext, complexRouter)
 
       // Clear environment
       clearNavigationEnvironment()
 
       // Environment should be completely cleared
-      expect((globalThis as any).__navigationEnvironment).toBeUndefined()
+      expect(getNavigationEnvironment()).toBeNull()
     })
 
     it('uses noop dismiss after clear even if a stale dismiss existed previously', () => {
       const staleDismiss = vi.fn()
-      ;(globalThis as any).__navigationEnvironment = {
-        context: new MockNavigationContext(),
-        router: new MockNavigationRouter(),
-        dismiss: staleDismiss,
-      }
+      provideEnvironment(
+        new MockNavigationContext(),
+        new MockNavigationRouter(),
+        staleDismiss
+      )
 
       clearNavigationEnvironment()
       useNavigationEnvironment().dismiss()
 
       expect(staleDismiss).not.toHaveBeenCalled()
-      expect((globalThis as any).__navigationEnvironment).toBeUndefined()
+      expect(getNavigationEnvironment()).toBeNull()
     })
 
     it('handles large numbers of environment operations', () => {
       const operations = 100
 
       for (let i = 0; i < operations; i++) {
-        ;(globalThis as any).__navigationEnvironment = {
-          context: new MockNavigationContext(),
-          router: new MockNavigationRouter(),
-        }
+        provideEnvironment(
+          new MockNavigationContext(),
+          new MockNavigationRouter()
+        )
 
         expect(hasNavigationEnvironment()).toBe(true)
         expect(getNavigationEnvironment()).toBeDefined()

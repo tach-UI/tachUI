@@ -25,6 +25,14 @@ const noopDismiss = (): void => {}
  * Global navigation environment store
  * TODO: Replace with proper TachUI environment system when available
  */
+interface NavigationEnvironmentFrame {
+  context?: NavigationContext | null
+  router?: NavigationRouter | null
+  dismiss?: () => void
+}
+
+type NavigationEnvironmentFrameKind = 'context' | 'dismiss' | 'environment'
+
 class NavigationEnvironmentStore {
   private _currentState: NavigationEnvironmentState = {
     context: null,
@@ -35,10 +43,15 @@ class NavigationEnvironmentStore {
 
   private _listeners: Set<(state: NavigationEnvironmentState) => void> =
     new Set()
-  private _contextStack: NavigationContext[] = []
-  private _dismissStack: Array<() => void> = []
-  private _routerContextRef: NavigationContext | null = null
-  private _routerRef: NavigationRouter | null = null
+  private _frameStack: NavigationEnvironmentFrame[] = []
+  private _frameKinds = new WeakMap<
+    NavigationEnvironmentFrame,
+    NavigationEnvironmentFrameKind
+  >()
+  private _derivedRouters = new WeakMap<
+    NavigationContext,
+    NavigationRouter
+  >()
 
   /**
    * Get the current navigation state
@@ -47,36 +60,95 @@ class NavigationEnvironmentStore {
     return { ...this._currentState }
   }
 
+  hasEnvironment(): boolean {
+    return this._frameStack.length > 0
+  }
+
+  private _getRouter(context: NavigationContext): NavigationRouter {
+    let router = this._derivedRouters.get(context)
+    if (!router) {
+      router = createNavigationRouter(context)
+      this._derivedRouters.set(context, router)
+    }
+    return router
+  }
+
+  private _resolveContext(): NavigationContext | null {
+    for (let index = this._frameStack.length - 1; index >= 0; index--) {
+      const context = this._frameStack[index].context
+      if (context !== undefined) {
+        return context
+      }
+    }
+    return null
+  }
+
+  private _resolveRouter(): NavigationRouter | null {
+    for (let index = this._frameStack.length - 1; index >= 0; index--) {
+      const router = this._frameStack[index].router
+      if (router !== undefined) {
+        return router
+      }
+    }
+    return null
+  }
+
+  private _resolveDismiss(): () => void {
+    for (let index = this._frameStack.length - 1; index >= 0; index--) {
+      const dismiss = this._frameStack[index].dismiss
+      if (dismiss !== undefined) {
+        return dismiss
+      }
+    }
+    return noopDismiss
+  }
+
   private _syncState(): void {
-    const currentContext =
-      this._contextStack[this._contextStack.length - 1] || null
-    const dismiss =
-      this._dismissStack[this._dismissStack.length - 1] || noopDismiss
-    if (!currentContext) {
-      this._routerContextRef = null
-      this._routerRef = null
-    } else if (this._routerContextRef !== currentContext) {
-      this._routerContextRef = currentContext
-      this._routerRef = createNavigationRouter(currentContext)
-    }
-
+    const context = this._resolveContext()
+    const router = this._resolveRouter()
     this._currentState = {
-      context: currentContext,
-      router: this._routerRef,
-      stackId: currentContext?.navigationId || null,
-      dismiss,
+      context,
+      router,
+      stackId: context?.navigationId || null,
+      dismiss: this._resolveDismiss(),
     }
+  }
 
-    if (!this._currentState.context && this._dismissStack.length === 0) {
-      delete (globalThis as any).__navigationEnvironment
+  private _removeFrame(frame: NavigationEnvironmentFrame): void {
+    const stackIndex = this._frameStack.indexOf(frame)
+    if (stackIndex < 0) {
       return
     }
+    this._frameStack.splice(stackIndex, 1)
+    this._syncState()
+    this._notifyListeners()
+  }
 
-    ;(globalThis as any).__navigationEnvironment = {
-      context: this._currentState.context,
-      router: this._currentState.router,
-      dismiss,
+  private _pushFrame(
+    frame: NavigationEnvironmentFrame,
+    kind: NavigationEnvironmentFrameKind
+  ): () => void {
+    this._frameKinds.set(frame, kind)
+    this._frameStack.push(frame)
+    this._syncState()
+    this._notifyListeners()
+
+    return () => {
+      this._removeFrame(frame)
     }
+  }
+
+  /**
+   * Push an environment frame and return its reference-based cleanup.
+   */
+  pushFrame(frame: NavigationEnvironmentFrame): () => void {
+    const resolvedFrame: NavigationEnvironmentFrame = { ...frame }
+    if (frame.context !== undefined && frame.router === undefined) {
+      resolvedFrame.router = frame.context
+        ? this._getRouter(frame.context)
+        : null
+    }
+    return this._pushFrame(resolvedFrame, 'environment')
   }
 
   /**
@@ -84,30 +156,30 @@ class NavigationEnvironmentStore {
    */
   setContext(context: NavigationContext | null): void {
     if (context) {
-      // Push new context onto stack
-      this._contextStack.push(context)
-    } else if (this._contextStack.length > 0) {
-      // Pop current context from stack
-      this._contextStack.pop()
+      this._pushFrame(
+        {
+          context,
+          router: this._getRouter(context),
+        },
+        'context'
+      )
+      return
     }
 
-    this._syncState()
-    this._notifyListeners()
+    let stackIndex = this._frameStack.length - 1
+    while (
+      stackIndex >= 0 &&
+      this._frameKinds.get(this._frameStack[stackIndex]) !== 'context'
+    ) {
+      stackIndex--
+    }
+    if (stackIndex >= 0) {
+      this._removeFrame(this._frameStack[stackIndex])
+    }
   }
 
   pushDismiss(dismiss: () => void): () => void {
-    this._dismissStack.push(dismiss)
-    this._syncState()
-    this._notifyListeners()
-
-    return () => {
-      const stackIndex = this._dismissStack.lastIndexOf(dismiss)
-      if (stackIndex >= 0) {
-        this._dismissStack.splice(stackIndex, 1)
-      }
-      this._syncState()
-      this._notifyListeners()
-    }
+    return this._pushFrame({ dismiss }, 'dismiss')
   }
 
   /**
@@ -138,10 +210,9 @@ class NavigationEnvironmentStore {
    * Clear all navigation state
    */
   clear(): void {
-    this._contextStack = []
-    this._dismissStack = []
-    this._routerContextRef = null
-    this._routerRef = null
+    this._frameStack = []
+    this._frameKinds = new WeakMap()
+    this._derivedRouters = new WeakMap()
     this._syncState()
     this._notifyListeners()
   }
@@ -152,14 +223,16 @@ class NavigationEnvironmentStore {
   getDebugInfo(): any {
     return {
       currentStackId: this._currentState.stackId,
-      stackDepth: this._contextStack.length,
+      stackDepth: this._frameStack.length,
       hasContext: !!this._currentState.context,
       hasRouter: !!this._currentState.router,
-      contextStack: this._contextStack.map(ctx => ({
-        id: ctx.navigationId,
-        currentPath: ctx.currentPath,
-        stackSize: ctx.stack.length,
-      })),
+      contextStack: this._frameStack
+        .filter(frame => frame.context)
+        .map(frame => ({
+          id: frame.context!.navigationId,
+          currentPath: frame.context!.currentPath,
+          stackSize: frame.context!.stack.length,
+        })),
     }
   }
 
@@ -201,16 +274,14 @@ export function _pushNavigationEnvironmentDismiss(
  * Get the current navigation context from environment
  */
 export function useNavigationEnvironmentContext(): NavigationContext | null {
-  const env = (globalThis as any).__navigationEnvironment
-  return env?.context || navigationEnvironment.currentState.context || null
+  return navigationEnvironment.currentState.context || null
 }
 
 /**
  * Get the current navigation router from environment
  */
 export function useNavigationEnvironmentRouter(): NavigationRouter | null {
-  const env = (globalThis as any).__navigationEnvironment
-  return env?.router || navigationEnvironment.currentState.router || null
+  return navigationEnvironment.currentState.router || null
 }
 
 /**
@@ -223,8 +294,7 @@ export function useNavigationEnvironmentState():
       currentPath: string
     }
   | undefined {
-  const env = (globalThis as any).__navigationEnvironment
-  const context = env?.context || navigationEnvironment.currentState.context
+  const context = navigationEnvironment.currentState.context
   if (!context) {
     return undefined
   }
@@ -241,12 +311,11 @@ export function useNavigationEnvironment(): {
   router: NavigationRouter | null
   dismiss: () => void
 } {
-  const env = (globalThis as any).__navigationEnvironment
-  const fallback = navigationEnvironment.currentState
+  const current = navigationEnvironment.currentState
   return {
-    context: env?.context || fallback.context || null,
-    router: env?.router || fallback.router || null,
-    dismiss: typeof env?.dismiss === 'function' ? env.dismiss : fallback.dismiss,
+    context: current.context || null,
+    router: current.router || null,
+    dismiss: current.dismiss,
   }
 }
 
@@ -261,20 +330,21 @@ export function NavigationEnvironmentProvider({
   children,
   context,
   router,
+  dismiss,
 }: {
   children?: ComponentInstance[]
   context?: NavigationContext
   router?: NavigationRouter
+  dismiss?: () => void
 }): ComponentInstance {
-  // Set the environment when this provider is active
-  if (context || router) {
-    const existingDismiss = navigationEnvironment.currentState.dismiss
-    ;(globalThis as any).__navigationEnvironment = {
-      context: context || null,
-      router: router || null,
-      dismiss: existingDismiss,
-    }
-  }
+  const removeFrame =
+    context || router || dismiss
+      ? navigationEnvironment.pushFrame({
+          context,
+          router,
+          dismiss,
+        })
+      : () => {}
 
   // Create a wrapper component that provides the environment
   const provider = {
@@ -292,10 +362,9 @@ export function NavigationEnvironmentProvider({
       children: [],
     }),
 
-    // Cleanup when provider is unmounted
-    _cleanup: () => {
-      delete (globalThis as any).__navigationEnvironment
-    },
+    // Cleanup only this provider's frame when it is unmounted
+    cleanup: [removeFrame],
+    _cleanup: removeFrame,
   }
 
   return provider as any
@@ -311,6 +380,7 @@ export function withNavigationEnvironment(
   environment: {
     context?: NavigationContext
     router?: NavigationRouter
+    dismiss?: () => void
   }
 ): ComponentInstance {
   if (!component) {
@@ -324,12 +394,22 @@ export function withNavigationEnvironment(
     provided: true,
   }
 
-  // Set as current global environment
-  const existingDismiss = navigationEnvironment.currentState.dismiss
-  ;(globalThis as any).__navigationEnvironment = {
-    context: environment.context || null,
-    router: environment.router || null,
-    dismiss: existingDismiss,
+  const removeFrame = navigationEnvironment.pushFrame({
+    context: environment.context,
+    router: environment.router,
+    dismiss: environment.dismiss,
+  })
+  component.cleanup = component.cleanup || []
+  component.cleanup.unshift(removeFrame)
+
+  // Support both the standard lifecycle and the legacy provider cleanup hook.
+  const existingCleanup = (component as any)._cleanup
+  ;(component as any)._cleanup = () => {
+    try {
+      existingCleanup?.()
+    } finally {
+      removeFrame()
+    }
   }
 
   return component
@@ -339,7 +419,7 @@ export function withNavigationEnvironment(
  * Check if navigation environment exists
  */
 export function hasNavigationEnvironment(): boolean {
-  return !!(globalThis as any).__navigationEnvironment
+  return navigationEnvironment.hasEnvironment()
 }
 
 /**
@@ -350,24 +430,15 @@ export function getNavigationEnvironment(): {
   router: NavigationRouter | null
   dismiss: () => void
 } | null {
-  const env = (globalThis as any).__navigationEnvironment
-  if (env) {
-    return {
-      context: env.context || null,
-      router: env.router || null,
-      dismiss: typeof env.dismiss === 'function' ? env.dismiss : noopDismiss,
-    }
-  }
-
-  const fallback = navigationEnvironment.currentState
-  if (!fallback.context && !fallback.router) {
+  if (!navigationEnvironment.hasEnvironment()) {
     return null
   }
 
+  const current = navigationEnvironment.currentState
   return {
-    context: fallback.context,
-    router: fallback.router,
-    dismiss: fallback.dismiss,
+    context: current.context || null,
+    router: current.router || null,
+    dismiss: current.dismiss || noopDismiss,
   }
 }
 
@@ -392,17 +463,7 @@ export const NavigationEnvironmentUtils = {
   /**
    * Find the nearest navigation environment in component tree
    */
-  findNearestEnvironment(component: any): NavigationContext | null {
-    // Walk up the component tree looking for navigation environment
-    let current = component
-    while (current) {
-      if (current && current._navigationEnvironment) {
-        return current._navigationEnvironment.context || null
-      }
-      current = current.parent || current._parent
-    }
-
-    // Fall back to global environment
+  findNearestEnvironment(_component: any): NavigationContext | null {
     return useNavigationEnvironmentContext()
   },
 
