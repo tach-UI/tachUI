@@ -1,15 +1,26 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { HTML } from '@tachui/primitives'
 import {
+  _pushNavigationEnvironmentDismiss,
+  _setNavigationEnvironmentContext,
   NavigationEnvironmentProvider,
   clearNavigationEnvironment,
   getNavigationEnvironment,
+  useNavigationEnvironmentContext,
+  useNavigationEnvironmentRouter,
+  useNavigationEnvironmentState,
   withNavigationEnvironment,
 } from '../src/navigation-environment'
 import type { NavigationContext, NavigationRouter } from '../src/types'
 
 function createContext(id: string): NavigationContext {
-  return { navigationId: id } as NavigationContext
+  return {
+    navigationId: id,
+    currentPath: `/${id}`,
+    stack: [],
+    canGoBack: false,
+    canGoForward: false,
+  } as NavigationContext
 }
 
 function createRouter(): NavigationRouter {
@@ -149,5 +160,191 @@ describe('navigation environment frame ownership', () => {
     unmount(wrapped)
     unmount(provider)
     expect(Reflect.get(globalThis, '__navigationEnvironment')).toBeUndefined()
+  })
+
+  it('clears inherited context and router when a context owner is removed', () => {
+    const context = createContext('context')
+    const dismiss = vi.fn()
+    _setNavigationEnvironmentContext(context)
+    const removeDismiss = _pushNavigationEnvironmentDismiss(dismiss)
+
+    expect(getNavigationEnvironment()).toEqual({
+      context,
+      router: expect.any(Object),
+      dismiss,
+    })
+
+    _setNavigationEnvironmentContext(null)
+
+    expect(getNavigationEnvironment()).toEqual({
+      context: null,
+      router: null,
+      dismiss,
+    })
+
+    removeDismiss()
+    expect(getNavigationEnvironment()).toBeNull()
+  })
+
+  it('resolves an omitted dismiss from the nearest active owner', () => {
+    const context = createContext('context')
+    const previousDismiss = vi.fn()
+    const currentDismiss = vi.fn()
+    _setNavigationEnvironmentContext(context)
+    const removePreviousDismiss =
+      _pushNavigationEnvironmentDismiss(previousDismiss)
+    const removeCurrentDismiss = _pushNavigationEnvironmentDismiss(currentDismiss)
+    const provider = NavigationEnvironmentProvider({
+      router: createRouter(),
+    })
+
+    expect(getNavigationEnvironment()?.dismiss).toBe(currentDismiss)
+
+    removeCurrentDismiss()
+    expect(getNavigationEnvironment()?.dismiss).toBe(previousDismiss)
+
+    removePreviousDismiss()
+    const environment = getNavigationEnvironment()
+    expect(environment?.dismiss).not.toBe(previousDismiss)
+    environment?.dismiss()
+    expect(previousDismiss).not.toHaveBeenCalled()
+    expect(currentDismiss).not.toHaveBeenCalled()
+
+    unmount(provider)
+    _setNavigationEnvironmentContext(null)
+  })
+
+  it('keeps out-of-order provider cleanup safe with omitted dismiss', () => {
+    const outerContext = createContext('outer')
+    const innerContext = createContext('inner')
+    const innerRouter = createRouter()
+    const outerDismiss = vi.fn()
+    const outer = createProvider(outerContext, createRouter(), outerDismiss)
+    const inner = NavigationEnvironmentProvider({
+      context: innerContext,
+      router: innerRouter,
+    })
+
+    unmount(outer)
+
+    const environment = getNavigationEnvironment()
+    expect(environment).toEqual({
+      context: innerContext,
+      router: innerRouter,
+      dismiss: expect.any(Function),
+    })
+    expect(environment?.dismiss).not.toBe(outerDismiss)
+    environment?.dismiss()
+    expect(outerDismiss).not.toHaveBeenCalled()
+
+    unmount(inner)
+    expect(getNavigationEnvironment()).toBeNull()
+  })
+
+  it('keeps provider then HOC cleanup safe with omitted dismiss', () => {
+    const providerContext = createContext('provider')
+    const componentContext = createContext('component')
+    const componentRouter = createRouter()
+    const providerDismiss = vi.fn()
+    const provider = createProvider(
+      providerContext,
+      createRouter(),
+      providerDismiss
+    )
+    const component = HTML.div({ children: 'content' }).build()
+    const wrapped = withNavigationEnvironment(component, {
+      context: componentContext,
+      router: componentRouter,
+    })
+
+    expect(getNavigationEnvironment()?.dismiss).toBe(providerDismiss)
+
+    unmount(provider)
+
+    const environment = getNavigationEnvironment()
+    expect(environment).toEqual({
+      context: componentContext,
+      router: componentRouter,
+      dismiss: expect.any(Function),
+    })
+    expect(environment?.dismiss).not.toBe(providerDismiss)
+    environment?.dismiss()
+    expect(providerDismiss).not.toHaveBeenCalled()
+
+    unmount(wrapped)
+    expect(getNavigationEnvironment()).toBeNull()
+  })
+
+  it('inherits context and state for a router-only provider', () => {
+    const context = createContext('provider-context')
+    const router = createRouter()
+    _setNavigationEnvironmentContext(context)
+    const derivedRouter = useNavigationEnvironmentRouter()
+    const provider = NavigationEnvironmentProvider({ router })
+
+    expect(useNavigationEnvironmentContext()).toBe(context)
+    expect(useNavigationEnvironmentRouter()).toBe(router)
+    expect(useNavigationEnvironmentState()).toEqual({
+      canGoBack: false,
+      canGoForward: false,
+      currentPath: '/provider-context',
+    })
+
+    unmount(provider)
+
+    expect(useNavigationEnvironmentContext()).toBe(context)
+    expect(useNavigationEnvironmentRouter()).toBe(derivedRouter)
+    expect(useNavigationEnvironmentState()?.currentPath).toBe(
+      '/provider-context'
+    )
+
+    _setNavigationEnvironmentContext(null)
+  })
+
+  it('inherits context and state for a router-only HOC', () => {
+    const context = createContext('hoc-context')
+    const router = createRouter()
+    _setNavigationEnvironmentContext(context)
+    const derivedRouter = useNavigationEnvironmentRouter()
+    const component = HTML.div({ children: 'content' }).build()
+    const wrapped = withNavigationEnvironment(component, { router })
+
+    expect(useNavigationEnvironmentContext()).toBe(context)
+    expect(useNavigationEnvironmentRouter()).toBe(router)
+    expect(useNavigationEnvironmentState()).toEqual({
+      canGoBack: false,
+      canGoForward: false,
+      currentPath: '/hoc-context',
+    })
+
+    unmount(wrapped)
+
+    expect(useNavigationEnvironmentContext()).toBe(context)
+    expect(useNavigationEnvironmentRouter()).toBe(derivedRouter)
+    expect(useNavigationEnvironmentState()?.currentPath).toBe('/hoc-context')
+
+    _setNavigationEnvironmentContext(null)
+  })
+
+  it('preserves explicit context overrides and restores the outer context', () => {
+    const outerContext = createContext('outer-context')
+    const innerContext = createContext('inner-context')
+    _setNavigationEnvironmentContext(outerContext)
+    const outerRouter = useNavigationEnvironmentRouter()
+    const provider = NavigationEnvironmentProvider({ context: innerContext })
+    const innerRouter = useNavigationEnvironmentRouter()
+
+    expect(useNavigationEnvironmentContext()).toBe(innerContext)
+    expect(innerRouter).toBeDefined()
+    expect(innerRouter).not.toBe(outerRouter)
+    expect(useNavigationEnvironmentState()?.currentPath).toBe('/inner-context')
+
+    unmount(provider)
+
+    expect(useNavigationEnvironmentContext()).toBe(outerContext)
+    expect(useNavigationEnvironmentRouter()).toBe(outerRouter)
+    expect(useNavigationEnvironmentState()?.currentPath).toBe('/outer-context')
+
+    _setNavigationEnvironmentContext(null)
   })
 })
