@@ -1,5 +1,15 @@
 # @tachui/modifiers
 
+## 0.12.2
+
+### Patch Changes
+
+- [#474](https://github.com/tach-UI/tachUI/pull/474) [`4c61c00`](https://github.com/tach-UI/tachUI/commit/4c61c001c00b8718b1a764f45be130d3b2cd5b57) Thanks [@whoughton](https://github.com/whoughton)! - Pass flex basis and gap CSS strings through unchanged, including valid lengths with units outside the previous known set.
+- Updated dependencies []:
+  - @tachui/core@0.12.2
+  - @tachui/registry@0.12.2
+  - @tachui/types@0.12.2
+
 ## 0.12.1
 
 ### Patch Changes

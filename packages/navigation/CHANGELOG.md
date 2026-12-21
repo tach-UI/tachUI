@@ -1,5 +1,14 @@
 # @tachui/navigation
 
+## 0.12.2
+
+### Patch Changes
+
+- [#472](https://github.com/tach-UI/tachUI/pull/472) [`e58199a`](https://github.com/tach-UI/tachUI/commit/e58199a86e8f7bfa6c4194cb6ccad4e3890fe1b8) Thanks [@whoughton](https://github.com/whoughton)! - Fix navigation environment ownership for nested providers and component cleanup.
+- Updated dependencies [[`4c61c00`](https://github.com/tach-UI/tachUI/commit/4c61c001c00b8718b1a764f45be130d3b2cd5b57)]:
+  - @tachui/modifiers@0.12.2
+  - @tachui/types@0.12.2
+
 ## 0.12.1
 
 ### Patch Changes
