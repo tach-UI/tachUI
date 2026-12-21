@@ -743,4 +743,34 @@ describe('Enhanced Flexbox Modifier System', () => {
       expect(warn).not.toHaveBeenCalled()
     })
   })
+
+  describe('environment access failures', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('applies flexBasis and gap when process has no env', () => {
+      vi.stubGlobal('process', {})
+
+      flexBasis('34ch').apply({} as DOMNode, mockContext)
+      gap('34ch').apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe('34ch')
+      expect(mockElement.style.gap).toBe('34ch')
+    })
+
+    it('applies flexBasis and gap when the env getter throws', () => {
+      vi.stubGlobal('process', {
+        get env() {
+          throw new Error('process.env is unavailable')
+        },
+      })
+
+      flexBasis('34ch').apply({} as DOMNode, mockContext)
+      gap('34ch').apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe('34ch')
+      expect(mockElement.style.gap).toBe('34ch')
+    })
+  })
 })

@@ -15,9 +15,13 @@ import type {
 import { isComputed, isSignal } from '@tachui/core/reactive'
 
 function isDevelopment(): boolean {
-  return (
-    typeof process !== 'undefined' && process.env.NODE_ENV === 'development'
-  )
+  try {
+    if (typeof process === 'undefined') return false
+    const env = process.env
+    return env !== undefined && env.NODE_ENV === 'development'
+  } catch {
+    return false
+  }
 }
 
 // A number is pixels, but a string is CSS as written, so `'16'` has no unit
