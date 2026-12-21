@@ -5,7 +5,7 @@
  * including modern CSS features, presets, and comprehensive edge cases.
  */
 
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSignal, flushSync } from '@tachui/core/reactive'
 import {
   FlexboxModifier,
@@ -695,6 +695,52 @@ describe('Enhanced Flexbox Modifier System', () => {
       expect(mockElement.style.flex).toBe('2 1 auto')
       expect(mockElement.style.flexGrow).toBe('3')
       expect(mockElement.style.flexShrink).toBe('0')
+    })
+  })
+
+  describe('unitless numeric strings in development', () => {
+    const originalEnv = process.env.NODE_ENV
+
+    beforeEach(() => {
+      process.env.NODE_ENV = 'development'
+    })
+
+    afterEach(() => {
+      process.env.NODE_ENV = originalEnv
+      vi.restoreAllMocks()
+    })
+
+    it('warns about a non-zero unitless string and preserves its value', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      flexBasis('16').apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe('16')
+      expect(warn).toHaveBeenCalledTimes(1)
+      const message = String(warn.mock.calls[0][0])
+      expect(message).toContain("'16' has no unit")
+      expect(message).toContain('number 16 for pixels')
+      expect(message).toContain('string with its unit')
+    })
+
+    it('does not warn outside development', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      process.env.NODE_ENV = 'production'
+
+      flexBasis('16').apply({} as DOMNode, mockContext)
+
+      expect(mockElement.style.flexBasis).toBe('16')
+      expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('does not warn about zero, a unit, or a number', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      flexBasis('0').apply({} as DOMNode, mockContext)
+      flexBasis('16px').apply({} as DOMNode, mockContext)
+      flexBasis(16).apply({} as DOMNode, mockContext)
+
+      expect(warn).not.toHaveBeenCalled()
     })
   })
 })
