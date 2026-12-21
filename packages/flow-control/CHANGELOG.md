@@ -1,5 +1,12 @@
 # @tachui/flow-control
 
+## 0.12.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tachui/core@0.12.2
+
 ## 0.12.1
 
 ### Patch Changes

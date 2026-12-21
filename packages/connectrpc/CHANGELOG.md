@@ -1,5 +1,13 @@
 # @tachui/connectrpc
 
+## 0.11.10
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tachui/core@0.12.2
+  - @tachui/query@0.8.40
+
 ## 0.11.9
 
 ### Patch Changes

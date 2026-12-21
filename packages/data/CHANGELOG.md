@@ -1,5 +1,15 @@
 # @tachui/data
 
+## 0.12.2
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @tachui/mobile@0.12.2
+  - @tachui/primitives@0.12.2
+  - @tachui/core@0.12.2
+  - @tachui/flow-control@0.12.2
+
 ## 0.12.1
 
 ### Patch Changes
